@@ -104,6 +104,7 @@
     .step-btn{width:52px;flex:none;border:0;background:none;display:grid;place-items:center;color:var(--ink);touch-action:manipulation}
     .step-btn:hover:not(:disabled){background:var(--subtle)}
     .step-btn:disabled{color:#b5b5b0;cursor:default}
+    .btn[aria-busy="true"]{opacity:.7;cursor:progress}
     .step-btn .icon{width:18px;height:18px}
     .pair{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:10px}
 
@@ -727,7 +728,32 @@
         birthPlace:place(p,'birth'),citizenship:val(`${p}-citizenship`),residence:place(p,'res'),
         documentType:i===0?val(`${p}-doctype`):'',documentNumber:i===0?val(`${p}-docnumber`).toUpperCase().replace(/\s+/g,''):'',documentPlace:i===0?place(p,'doc'):null}});
       const lead=people[0]||{};
-      return{name:`${lead.givenName||''} ${lead.surname||''}`.trim(),email:val('email'),arrival:val('arrival'),departure:val('departure'),nights:nightsOf(val('arrival'),val('departure')),guests:n,people,time:val('time'),channel:val('channel'),transport:val('transport')};
+      return{name:`${lead.givenName||''} ${lead.surname||''}`.trim(),email:val('email'),arrival:val('arrival'),departure:val('departure'),nights:nightsOf(val('arrival'),val('departure')),guests:n,people,time:val('time'),channel:val('channel'),transport:val('transport'),consent:form.elements['privacy'].checked};
+    }
+    /* ---------- Backend ---------- */
+    // Indirizzo dell'API che riceve il pre check-in. Se il backend sta su un altro dominio,
+    // mettere l'URL completo (es. 'https://api.esempio.it/api/bookings') e abilitare CORS lato server.
+    const API_URL='/api/bookings';
+    const ISO={'Italia':'IT','Afghanistan':'AF','Albania':'AL','Algeria':'DZ','Andorra':'AD','Angola':'AO','Arabia Saudita':'SA','Argentina':'AR','Armenia':'AM','Australia':'AU','Austria':'AT','Azerbaigian':'AZ','Bahrein':'BH','Bangladesh':'BD','Belgio':'BE','Bielorussia':'BY','Bolivia':'BO','Bosnia ed Erzegovina':'BA','Brasile':'BR','Bulgaria':'BG','Camerun':'CM','Canada':'CA','Ceca, Repubblica':'CZ','Cile':'CL','Cina':'CN','Cipro':'CY','Colombia':'CO','Corea del Sud':'KR',"Costa d'Avorio":'CI','Costa Rica':'CR','Croazia':'HR','Cuba':'CU','Danimarca':'DK','Ecuador':'EC','Egitto':'EG','Emirati Arabi Uniti':'AE','Eritrea':'ER','Estonia':'EE','Etiopia':'ET','Filippine':'PH','Finlandia':'FI','Francia':'FR','Georgia':'GE','Germania':'DE','Ghana':'GH','Giappone':'JP','Giordania':'JO','Grecia':'GR','Guatemala':'GT','India':'IN','Indonesia':'ID','Iran':'IR','Iraq':'IQ','Irlanda':'IE','Islanda':'IS','Israele':'IL','Kazakistan':'KZ','Kenya':'KE','Kosovo':'XK','Kuwait':'KW','Lettonia':'LV','Libano':'LB','Libia':'LY','Liechtenstein':'LI','Lituania':'LT','Lussemburgo':'LU','Macedonia del Nord':'MK','Malta':'MT','Marocco':'MA','Messico':'MX','Moldova':'MD','Monaco':'MC','Montenegro':'ME','Nepal':'NP','Nigeria':'NG','Norvegia':'NO','Nuova Zelanda':'NZ','Paesi Bassi':'NL','Pakistan':'PK','Panama':'PA','Paraguay':'PY','Perù':'PE','Polonia':'PL','Portogallo':'PT','Qatar':'QA','Regno Unito':'GB','Romania':'RO','Russia':'RU','San Marino':'SM','Senegal':'SN','Serbia':'RS','Singapore':'SG','Siria':'SY','Slovacchia':'SK','Slovenia':'SI','Spagna':'ES','Sri Lanka':'LK','Stati Uniti':'US','Sudafrica':'ZA','Svezia':'SE','Svizzera':'CH','Thailandia':'TH','Tunisia':'TN','Turchia':'TR','Ucraina':'UA','Ungheria':'HU','Uruguay':'UY','Uzbekistan':'UZ','Città del Vaticano':'VA','Venezuela':'VE','Vietnam':'VN'};
+    const isoOf=n=>ISO[n]||null; // 'Altro Stato' o valore vuoto -> null
+    const startTime=t=>{const m=String(t||'').match(/(\d{1,2}):(\d{2})/);return m?`${m[1].padStart(2,'0')}:${m[2]}`:null};
+    function toApi(c){
+      return{email:c.email,arrivalDate:c.arrival,departureDate:c.departure,arrivalTime:startTime(c.time),
+        bookingChannel:c.channel||null,transport:c.transport||null,consent:c.consent,
+        guests:c.people.map((p,i)=>({firstName:p.givenName,lastName:p.surname,birthDate:p.birth,gender:p.sex,
+          birthCountry:isoOf(p.birthPlace.state),birthCity:p.birthPlace.city||null,birthProvince:p.birthPlace.prov||null,
+          citizenship:isoOf(p.citizenship),
+          residenceCountry:isoOf(p.residence.state),residenceCity:p.residence.city||null,residenceProvince:p.residence.prov||null,
+          isReferent:i===0,
+          document:i===0?{type:p.documentType,number:p.documentNumber,issueCountry:isoOf(p.documentPlace.state),issueCity:p.documentPlace.city||null,issueProvince:p.documentPlace.prov||null}:null}))};
+    }
+    async function sendBooking(c){
+      let r;
+      try{r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(toApi(c))})}
+      catch{return{ok:false,msg:'Il server non è raggiungibile. Controllate la connessione e riprovate.'}}
+      let body=null;try{body=await r.json()}catch{}
+      if(!r.ok)return{ok:false,msg:(body&&(body.message||body.error))||`Il server ha risposto con un errore (${r.status}).`};
+      return{ok:true,body};
     }
     function renderSummary(){
       const c=collect();
@@ -749,14 +775,21 @@
     }
     $('#summary').addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(!b)return;goStep(Number(b.dataset.edit));if(b.dataset.guest){const g=$(`#person-${b.dataset.guest}`);g.scrollIntoView({block:'start'});g.querySelector('input').focus({preventScroll:true})}});
 
-    form.addEventListener('submit',e=>{
+    let sending=false;
+    form.addEventListener('submit',async e=>{
       e.preventDefault();
+      if(sending)return;
       if(!validate($('[data-step-panel="3"]')))return;
-      const data=read(), c=collect(), id=Date.now();
+      const c=collect(), btn=$('#submit-btn'), label=btn.innerHTML;
+      sending=true;btn.disabled=true;btn.setAttribute('aria-busy','true');btn.textContent='Invio in corso…';
+      const res=await sendBooking(c);
+      sending=false;btn.disabled=false;btn.removeAttribute('aria-busy');btn.innerHTML=label;
+      if(!res.ok){const box=$('#errors');box.innerHTML=icon('i-alert')+`<div><strong>Invio non riuscito</strong><p>${esc(/[.!?]$/.test(res.msg)?res.msg:res.msg+'.')} I dati restano nel modulo.</p></div>`;box.hidden=false;box.focus();return}
+      const data=read(), id=Date.now(), sid=res.body&&(res.body.reference||res.body.id);
       data.checkins.unshift({id,...c,status:'Ricevuto',created:new Date().toISOString()});save(data);
       LS.removeItem(DRAFT);
       $('#done-line').textContent=`${fmt(c.arrival)} – ${fmt(c.departure)} · ${plural(c.guests,'ospite','ospiti')} · referente ${c.name}`;
-      $('#done-ref').textContent=`Riferimento ALT-${String(id).slice(-5)}`;
+      $('#done-ref').textContent=`Riferimento ${sid?String(sid):'ALT-'+String(id).slice(-5)}`;
       $('#done-email').textContent=c.email;
       $('#flow').hidden=true;$('#done').hidden=false;window.scrollTo({top:0});$('#done-title').focus({preventScroll:true});
     });
