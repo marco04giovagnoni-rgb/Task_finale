@@ -1,4 +1,3 @@
-
 const readline = require('readline');
 const bcrypt = require('bcrypt');
 const pool = require('../src/db');

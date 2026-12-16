@@ -6,18 +6,27 @@ const authRouter = require('./routes/auth');
 const adminRouter = require('./routes/admin');
 const authenticateToken = require('./middleware/auth');
 const serviceRequestsRouter = require('./routes/service-requests');
-const app = express();
-const PORT = 3000;
 
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// Configurazione CORS
+const allowedOrigins = [
+    'http://127.0.0.1:5500',
+    'https://marco04giovagnoni-rgb.github.io'
+];
 app.use(cors({
-    origin: 'http://127.0.0.1:5500'
+    origin: allowedOrigins
 }));
+
 app.use(express.json());
 
+// Route API
 app.use('/api/bookings', bookingsRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/admin', authenticateToken, adminRouter);
 app.use('/api', serviceRequestsRouter);
+
 // Test backend
 app.get('/api/status', (req, res) => {
     res.json({
@@ -45,6 +54,12 @@ app.get('/api/db-status', async (req, res) => {
     }
 });
 
-app.listen(PORT, () => {
-    console.log(`Server JESAP avviato su http://localhost:${PORT}`);
-});
+// Avvio server locale
+if (require.main === module) {
+    app.listen(PORT, () => {
+        console.log(`Server JESAP avviato su http://localhost:${PORT}`);
+    });
+}
+
+// Esportazione dell'app per Vercel
+module.exports = app;
