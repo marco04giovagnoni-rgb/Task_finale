@@ -574,7 +574,7 @@
     const KEY='dimora-farfa-prototype-v1', DRAFT='portale-ospiti-draft-v2', AUTH='portale-ospiti-admin-token';
     // Durante lo sviluppo locale il backend risponde su localhost:3000.
     // Dopo il deployment su Vercel sostituiremo questo URL con quello pubblico.
-    const API_BASE='http://localhost:3000';
+    const API_BASE='https://task-finale.vercel.app';
     const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
     // Storage that never throws: some previews (data: URLs, private modes) block localStorage/SS.
     const memStore=()=>{const m=new Map();return{getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),volatile:true}};
